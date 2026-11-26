@@ -81,6 +81,14 @@ final class DisplayTests: XCTestCase {
         XCTAssertEqual(result.windows.first?.title, "Code review · 7-day")
         XCTAssertEqual(result.extras.map(\.value), ["2", "0"])
     }
+    func testSecondCodexAccountKeepsItsOwnProvider() throws {
+        let json = Data(#"{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":10}}}"#.utf8)
+        let result = try UsageParser.parse(.codex2, data: json, fetchedAt: .now)
+        XCTAssertEqual(result.provider, .codex2)
+        XCTAssertEqual(result.windows.first?.usedPercent, 10)
+        XCTAssertTrue(Provider.codex2.isCodex)
+        XCTAssertEqual(Provider.codex2.markName, "codex")
+    }
 }
 
 final class EnvelopeTests: XCTestCase {

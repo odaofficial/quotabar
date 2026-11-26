@@ -5,7 +5,7 @@ public enum UsageParser {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ProviderError.invalidResponse }
         let snapshot: UsageSnapshot
         switch provider {
-        case .codex: snapshot = codex(json, fetchedAt)
+        case .codex, .codex2: snapshot = codex(provider, json, fetchedAt)
         case .claude: snapshot = claude(json, fetchedAt)
         case .cursor: snapshot = cursor(json, fetchedAt)
         case .grok: snapshot = grok(json, fetchedAt)
@@ -46,7 +46,7 @@ public enum UsageParser {
         guard let cents = number(value) else { return nil }
         return String(format: "$%.2f", cents / 100)
     }
-    private static func codex(_ json: [String: Any], _ fetched: Date) -> UsageSnapshot {
+    private static func codex(_ provider: Provider, _ json: [String: Any], _ fetched: Date) -> UsageSnapshot {
         var windows: [UsageWindow] = []
         func append(_ rate: [String: Any], prefix: String = "") {
             for (key, fallback) in [("primary_window", "5-hour"), ("secondary_window", "Weekly")] {
@@ -78,7 +78,7 @@ public enum UsageParser {
             if let count = number(resets["available_count"]), (0...1_000_000).contains(count) { extras.append(.init("Free resets", "\(Int(count))")) }
             if let count = number(resets["applicable_available_count"]), (0...1_000_000).contains(count) { extras.append(.init("Applicable now", "\(Int(count))")) }
         }
-        return .init(provider: .codex, plan: safeLabel(json["plan_type"]), windows: windows, extras: extras, fetchedAt: fetched)
+        return .init(provider: provider, plan: safeLabel(json["plan_type"]), windows: windows, extras: extras, fetchedAt: fetched)
     }
     private static func claude(_ json: [String: Any], _ fetched: Date) -> UsageSnapshot {
         let keys = [("five_hour", "Session limit"), ("seven_day", "Weekly · all models"), ("seven_day_sonnet", "Sonnet weekly"), ("seven_day_opus", "Opus weekly")]

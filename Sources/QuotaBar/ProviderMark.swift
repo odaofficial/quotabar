@@ -5,9 +5,9 @@ import QuotaBarCore
 @MainActor enum ProviderMark {
     private static let images: [Provider: NSImage] = Dictionary(uniqueKeysWithValues: Provider.allCases.compactMap { provider in
         #if QUOTABAR_PACKAGED
-        let resourceURL = Bundle.main.url(forResource: provider.rawValue, withExtension: "svg", subdirectory: "ProviderMarks")
+        let resourceURL = Bundle.main.url(forResource: provider.markName, withExtension: "svg", subdirectory: "ProviderMarks")
         #else
-        let resourceURL = Bundle.module.url(forResource: provider.rawValue, withExtension: "svg", subdirectory: "Resources")
+        let resourceURL = Bundle.module.url(forResource: provider.markName, withExtension: "svg", subdirectory: "Resources")
         #endif
         guard let url = resourceURL,
               let image = NSImage(contentsOf: url), image.isValid else { return nil }

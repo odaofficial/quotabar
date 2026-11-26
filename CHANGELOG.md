@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added an optional second Codex account. Point it at another CODEX_HOME with `defaults write org.odaofficial.limits codexHome.codex2 <path>` and name it with `label.codex2`. It stays off until the folder is set, and the main Codex row ignores a CODEX_HOME that points at the second account.
+
 ## 0.2.0 — 2026-10-26
 
 - Renamed the app and source modules to QuotaBar. Existing preferences and launch-at-login identity are preserved during upgrade.

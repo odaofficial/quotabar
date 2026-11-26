@@ -1,12 +1,23 @@
 import Foundation
 
 public enum Provider: String, CaseIterable, Sendable, Identifiable {
-    case codex, claude, cursor, grok
+    case codex, codex2, claude, cursor, grok
     public var id: String { rawValue }
-    public var displayName: String { rawValue.capitalized }
+    /// Both Codex slots share the Codex endpoint, parser and mark.
+    public var isCodex: Bool { self == .codex || self == .codex2 }
+    /// Asset name for the provider mark.
+    public var markName: String { isCodex ? "codex" : rawValue }
+    public var displayName: String {
+        switch self {
+        case .codex2:
+            let label = UserDefaults.standard.string(forKey: "label.codex2")?.trimmingCharacters(in: .whitespaces) ?? ""
+            return label.isEmpty ? "Codex 2" : "Codex · \(label.prefix(30))"
+        default: return rawValue.capitalized
+        }
+    }
     public var dashboardURL: URL {
         switch self {
-        case .codex: URL(string: "https://chatgpt.com/#settings/usage")!
+        case .codex, .codex2: URL(string: "https://chatgpt.com/#settings/usage")!
         case .claude: URL(string: "https://claude.ai/settings/usage")!
         case .cursor: URL(string: "https://cursor.com/dashboard")!
         case .grok: URL(string: "https://grok.com/")!
@@ -15,6 +26,7 @@ public enum Provider: String, CaseIterable, Sendable, Identifiable {
     public var loginHelp: String {
         switch self {
         case .codex: "Run codex login in Terminal."
+        case .codex2: "Second Codex account. Set its CODEX_HOME folder: defaults write org.odaofficial.limits codexHome.codex2 <path>"
         case .claude: "Run claude auth login in Terminal, or allow Keychain access below."
         case .cursor: "Sign in to the Cursor app."
         case .grok: "Sign in through Grok CLI."

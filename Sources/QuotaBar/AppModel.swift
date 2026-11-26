@@ -31,7 +31,11 @@ enum DemoScenario: String {
     init(demo: Bool, scenario: DemoScenario = .connected) {
         isDemo = demo
         demoScenario = scenario
-        enabled = demo ? Set(Provider.allCases) : Set(Provider.allCases.filter { UserDefaults.standard.object(forKey: "enabled.\($0.rawValue)") as? Bool ?? true })
+        enabled = demo ? Set(Provider.allCases) : Set(Provider.allCases.filter { provider in
+            // The second Codex slot stays off until its folder is set.
+            let fallback = provider != .codex2 || UserDefaults.standard.string(forKey: "codexHome.codex2") != nil
+            return UserDefaults.standard.object(forKey: "enabled.\(provider.rawValue)") as? Bool ?? fallback
+        })
         for provider in Provider.allCases { states[provider] = ProviderState() }
         if demo {
             seedDemo()

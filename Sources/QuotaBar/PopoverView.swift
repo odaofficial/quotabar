@@ -213,7 +213,7 @@ private struct ProviderSection: View {
                 ForEach(Array(snapshot.windows.prefix(2).enumerated()), id: \.offset) { _, window in
                     QuotaRow(window: window, now: now)
                 }
-                if provider == .codex && !resetExtras.isEmpty && !expanded {
+                if provider.isCodex && !resetExtras.isEmpty && !expanded {
                     Text(resetExtras.map { "\($0.title): \($0.value)" }.joined(separator: "  ·  "))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                         .lineLimit(1).padding(.top, 3)

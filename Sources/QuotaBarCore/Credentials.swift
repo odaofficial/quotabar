@@ -102,7 +102,17 @@ public enum CredentialReader {
         let environment = ProcessInfo.processInfo.environment
         switch provider {
         case .codex:
-            let root = environment["CODEX_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? home.appendingPathComponent(".codex", isDirectory: true)
+            // When CODEX_HOME points at the second account, the main slot reads the default home instead.
+            let second = UserDefaults.standard.string(forKey: "codexHome.codex2").map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL.path }
+            let root = environment["CODEX_HOME"]
+                .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+                .flatMap { $0.standardizedFileURL.path == second ? nil : $0 } ?? home.appendingPathComponent(".codex", isDirectory: true)
+            return try CredentialParser.codex(read(root.appendingPathComponent("auth.json")))
+        case .codex2:
+            guard let path = UserDefaults.standard.string(forKey: "codexHome.codex2"), !path.isEmpty else {
+                throw ProviderError.disconnected("Set the second account's CODEX_HOME folder, then refresh.")
+            }
+            let root = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
             return try CredentialParser.codex(read(root.appendingPathComponent("auth.json")))
         case .claude:
             let root = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? home.appendingPathComponent(".claude", isDirectory: true)

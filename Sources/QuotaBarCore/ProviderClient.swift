@@ -20,7 +20,7 @@ public enum ProviderClient {
     public static func fetch(_ provider: Provider, credential: ProviderCredential) async throws -> (UsageSnapshot, String) {
         let primary: URL
         switch provider {
-        case .codex: primary = URL(string: "https://chatgpt.com/backend-api/wham/usage")!
+        case .codex, .codex2: primary = URL(string: "https://chatgpt.com/backend-api/wham/usage")!
         case .claude: primary = URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1")!
         case .cursor: primary = URL(string: "https://cursor.com/api/usage-summary")!
         case .grok: primary = URL(string: "https://cli-chat-proxy.grok.com/v1/billing?format=credits")!
@@ -50,7 +50,7 @@ public enum ProviderClient {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         switch provider {
-        case .codex:
+        case .codex, .codex2:
             request.setValue("Bearer \(credential.token)", forHTTPHeaderField: "Authorization")
             if let account = credential.accountID { request.setValue(account, forHTTPHeaderField: "ChatGPT-Account-Id") }
         case .claude:
