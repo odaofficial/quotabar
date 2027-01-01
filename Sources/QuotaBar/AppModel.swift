@@ -169,7 +169,7 @@ enum DemoScenario: String {
     }
     func connectClaude() { refresh(claudePrompt: true, claudeOnly: true) }
     private func writeAccountsFile() {
-        let profiles = Provider.allCases.filter { $0.isClaudeDesktop && enabled.contains($0) && $0.isConfigured }
+        let profiles = Provider.reportedProfiles.filter(enabled.contains)
         guard !profiles.isEmpty else { return }
         let readings = profiles.map { provider in
             // A failed check keeps the line already written, with its own read time.

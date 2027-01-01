@@ -42,6 +42,14 @@ defaults write org.odaofficial.limits label.claudeDesktop1 "Work"
 
 Press Refresh, then **Connect Claude Keychain** and choose **Always Allow** for the **Claude Safe Storage** item. A profile whose session expired is renewed by opening that Claude app.
 
+To refresh from a script or another app, run the command below. It prints the file, reuses readings under five minutes old, and never opens a Keychain dialog: approve the item once in the app first.
+
+```sh
+/Applications/QuotaBar.app/Contents/MacOS/QuotaBar --accounts
+```
+
+Local builds are ad hoc signed, so macOS treats every rebuild as a new app and asks again. Sign your own copy with a stable identity to avoid that: `QUOTABAR_SIGN_IDENTITY="Apple Development: …" ./Scripts/package.sh`.
+
 Each check of these profiles also writes `~/.oda-local/accounts.tsv` for other tools: tab-separated `account`, `week_used`, `fable_week_used`, `resets_utc`, `read_utc` and `written_by`. QuotaBar replaces only the lines signed `QuotaBar`. A failed check keeps the account's previous line, so compare `read_utc` before relying on it.
 
 ## Build and install

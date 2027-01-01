@@ -96,6 +96,14 @@ final class AccountsFileTests: XCTestCase {
         let merged = AccountsFile.merge("", [.init(account: "One", snapshot: try snapshot(#"{"seven_day":{"utilization":3}}"#))])
         XCTAssertTrue(merged.contains("One\t3%\tunknown\tunknown\t"))
     }
+    func testFreshOnlyWhenEveryAccountWasJustRead() {
+        let file = "One\t1%\t1%\tr\t2027-01-01T15:20Z\tQuotaBar\nTwo\t1%\t1%\tr\t2027-01-01T15:20Z\tSomeone else\n"
+        let now = Date(timeIntervalSince1970: 1_798_816_920)
+        XCTAssertTrue(AccountsFile.isFresh(file, accounts: ["One"], now: now, maxAge: 300))
+        XCTAssertFalse(AccountsFile.isFresh(file, accounts: ["One"], now: now.addingTimeInterval(600), maxAge: 300))
+        XCTAssertFalse(AccountsFile.isFresh(file, accounts: ["One", "Two"], now: now, maxAge: 300))
+        XCTAssertFalse(AccountsFile.isFresh(file, accounts: [], now: now, maxAge: 300))
+    }
     func testWriteCreatesFolderAndLeavesUnreadableFileAlone() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

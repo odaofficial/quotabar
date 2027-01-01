@@ -40,6 +40,21 @@ public enum AccountsFile {
         return ([top] + foreign + ours).joined(separator: "\n") + "\n"
     }
 
+    /// True when every account already has a QuotaBar line read within `maxAge` seconds,
+    /// so that many callers in a row do not each ask the provider again.
+    public static func isFresh(_ existing: String, accounts: [String], now: Date, maxAge: TimeInterval) -> Bool {
+        var read: [String: Date] = [:]
+        for line in existing.split(separator: "\n") {
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard fields.count == 6, fields[5] == owner,
+                  let date = ISO8601DateFormatter().date(from: fields[4].replacingOccurrences(of: "Z", with: ":00Z")) else { continue }
+            read[fields[0]] = date
+        }
+        return !accounts.isEmpty && accounts.allSatisfy { account in
+            read[clean(account)].map { now.timeIntervalSince($0) < maxAge } ?? false
+        }
+    }
+
     public static func write(_ readings: [AccountReading], to url: URL) throws {
         var existing = ""
         // A file that exists but cannot be read is left alone rather than overwritten.

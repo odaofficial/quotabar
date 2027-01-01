@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import QuotaBarCore
+import Security
 import SwiftUI
 
 @MainActor final class MenuBarDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
@@ -133,7 +134,10 @@ import SwiftUI
     @MainActor static func main() async {
         let args = Array(CommandLine.arguments.dropFirst())
         let arguments = Set(args)
+        // Command-line checks may run unattended, so they fail instead of opening a Keychain dialog.
+        if arguments.contains("--diagnostics") || arguments.contains("--accounts") { SecKeychainSetUserInteractionAllowed(false) }
         if arguments.contains("--diagnostics") { await diagnostics(); return }
+        if arguments.contains("--accounts") { exit(await accounts()) }
         if let index = args.firstIndex(of: "--render-demo") {
             guard args.indices.contains(index + 1) else { fputs("usage: QuotaBar --render-demo <png-path>\n", stderr); exit(2) }
             let appearance = args.firstIndex(of: "--appearance").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } ?? "light"
@@ -183,6 +187,33 @@ import SwiftUI
         try png.write(to: url)
         print("demo render: \(Int(view.bounds.width))x\(Int(view.bounds.height))")
         withExtendedLifetime(window) {}
+    }
+    /// Refreshes accounts.tsv and prints it. Exit status 1 means at least one account was not read.
+    private static func accounts() async -> Int32 {
+        let url = AccountsFile.defaultURL
+        let profiles = Provider.reportedProfiles
+        guard !profiles.isEmpty else { fputs("No Claude desktop profile is set. See the README.\n", stderr); return 1 }
+        let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        if AccountsFile.isFresh(existing, accounts: profiles.map(\.displayName), now: .now, maxAge: 300) {
+            print(existing, terminator: ""); return 0
+        }
+        var readings: [AccountReading] = []
+        var status: Int32 = 0
+        for provider in profiles {
+            var snapshot: UsageSnapshot?
+            do { snapshot = try await ProviderClient.fetch(provider).0 }
+            catch {
+                status = 1
+                let reason = (error as? ProviderError)?.localizedDescription ?? "unavailable"
+                fputs("\(provider.displayName): not read. \(reason)\n", stderr)
+            }
+            readings.append(AccountReading(account: provider.displayName, snapshot: snapshot))
+        }
+        do {
+            try AccountsFile.write(readings, to: url)
+            print(try String(contentsOf: url, encoding: .utf8), terminator: "")
+        } catch { fputs("accounts.tsv not written\n", stderr); return 1 }
+        return status
     }
     private static func diagnostics() async {
         for provider in Provider.allCases where provider.isConfigured {

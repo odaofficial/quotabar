@@ -4,6 +4,8 @@
 
 - Added up to four Claude desktop app profiles, one account each, read after approving the Claude Safe Storage Keychain item. Set `claudeProfile.claudeDesktop1` to `claudeDesktop4` and matching labels.
 - A check of those profiles writes `~/.oda-local/accounts.tsv`, keeping lines written by other tools.
+- `QuotaBar --accounts` refreshes and prints that file without opening a Keychain dialog.
+- `QUOTABAR_SIGN_IDENTITY` signs a local build with a stable identity.
 - Claude per-model weekly limits, such as Fable, are now shown.
 - Added an optional second Codex account. Point it at another CODEX_HOME with `defaults write org.odaofficial.limits codexHome.codex2 <path>` and name it with `label.codex2`. It stays off until the folder is set, and the main Codex row ignores a CODEX_HOME that points at the second account.
 

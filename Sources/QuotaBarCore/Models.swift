@@ -16,6 +16,10 @@ public enum Provider: String, CaseIterable, Sendable, Identifiable {
     }
     /// Desktop slots are hidden until their profile folder is set.
     public var isConfigured: Bool { !isClaudeDesktop || desktopProfile != nil }
+    /// The desktop profiles written to accounts.tsv: folder set and not switched off.
+    public static var reportedProfiles: [Provider] {
+        allCases.filter { $0.isClaudeDesktop && $0.isConfigured && UserDefaults.standard.object(forKey: "enabled.\($0.rawValue)") as? Bool != false }
+    }
     /// Asset name for the provider mark.
     public var markName: String { isCodex ? "codex" : (isClaude ? "claude" : rawValue) }
     public var displayName: String {

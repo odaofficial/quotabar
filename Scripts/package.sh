@@ -38,4 +38,7 @@ mkdir -p dist
 COPYFILE_DISABLE=1 ditto --norsrc --noextattr "$app" dist/QuotaBar.app
 cp "$staging/$archive" "dist/$archive"
 (cd dist && shasum -a 256 "$archive" > SHA256SUMS)
+# Optional, for your own Mac: a stable identity lets a Keychain "Always Allow" survive rebuilds.
+# The release archive above stays ad hoc signed and carries no identity.
+if [ -n "${QUOTABAR_SIGN_IDENTITY:-}" ]; then codesign --force --sign "$QUOTABAR_SIGN_IDENTITY" dist/QuotaBar.app; fi
 printf 'Packaged dist/%s\n' "$archive"
