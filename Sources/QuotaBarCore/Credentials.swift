@@ -1,4 +1,5 @@
 import Foundation
+import CommonCrypto
 import CryptoKit
 import Security
 import SQLite3
@@ -50,20 +51,50 @@ public enum CredentialParser {
             throw ProviderError.disconnected("Run claude auth login in Terminal, then refresh.")
         }
         if let expires = expiry(oauth["expiresAt"]), expires <= now { throw ProviderError.expired }
+        return .init(token: token, planLabel: claudePlan(oauth))
+    }
+    private static func claudePlan(_ oauth: [String: Any]) -> String? {
         let subscription = nonempty(oauth["subscriptionType"])?.lowercased()
         let tier = nonempty(oauth["rateLimitTier"])?.lowercased()
-        let plan: String?
         switch subscription {
         case "max":
             switch tier {
-            case "default_claude_max_20x": plan = "Max (20x)"
-            case "default_claude_max_5x": plan = "Max (5x)"
-            default: plan = "Max"
+            case "default_claude_max_20x": return "Max (20x)"
+            case "default_claude_max_5x": return "Max (5x)"
+            default: return "Max"
             }
-        case "pro": plan = "Pro"
-        default: plan = nil
+        case "pro": return "Pro"
+        default: return nil
         }
-        return .init(token: token, planLabel: plan)
+    }
+    /// Picks the sign-in to use from the desktop app's decrypted token cache. Keys are
+    /// `[acct:<account>|]<client>:<organization>:<api host>:<scopes>`.
+    public static func claudeDesktop(_ entries: [String: Any], accountID: String?, now: Date) throws -> ProviderCredential {
+        var expired = false
+        var best: (expires: Date, token: String, plan: String?)?
+        for (key, value) in entries.sorted(by: { $0.key < $1.key }) {
+            // Only tokens issued for the host they are sent to, with the scope the usage endpoint needs.
+            guard key.contains(":https://api.anthropic.com:"), key.contains("user:profile"),
+                  let entry = value as? [String: Any], let token = nonempty(entry["token"]) else { continue }
+            if key.hasPrefix("acct:"), let accountID,
+               !key.lowercased().hasPrefix("acct:\(accountID.lowercased())|") { continue }
+            let expires = expiry(entry["expiresAt"]) ?? .distantFuture
+            guard expires > now else { expired = true; continue }
+            if best == nil || expires > best!.expires { best = (expires, token, claudePlan(entry)) }
+        }
+        guard let best else {
+            if expired { throw ProviderError.expired }
+            throw ProviderError.disconnected("Sign in to this Claude desktop profile, then refresh.")
+        }
+        return .init(token: best.token, accountID: accountID, planLabel: best.plan)
+    }
+    /// `config.json` of a desktop profile: the account it is signed in to and its encrypted token caches.
+    public static func claudeDesktopConfig(_ data: Data) throws -> (accountID: String?, caches: [String]) {
+        let json = try object(data)
+        // Older cache first, so that the newer one wins when both hold the same entry.
+        let caches = ["oauth:tokenCache", "oauth:tokenCacheV2"].compactMap { nonempty(json[$0]) }
+        guard !caches.isEmpty else { throw ProviderError.disconnected("Sign in to this Claude desktop profile, then refresh.") }
+        return (nonempty(json["lastKnownAccountUuid"]), caches)
     }
     public static func cursor(_ token: String, now: Date) throws -> ProviderCredential {
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
@@ -90,6 +121,59 @@ public enum CredentialParser {
     }
 }
 
+/// Electron's `safeStorage` on macOS: "v10" followed by AES-128-CBC, keyed from a Keychain password.
+public enum SafeStorage {
+    public static func decrypt(_ base64: String, password: Data) throws -> Data {
+        let unreadable = ProviderError.disconnected("This profile's sign-in could not be read.")
+        guard let blob = Data(base64Encoded: base64), blob.starts(with: Data("v10".utf8)), !password.isEmpty else { throw unreadable }
+        let cipher = Data(blob.dropFirst(3))
+        let salt = Array("saltysalt".utf8)
+        var key = [UInt8](repeating: 0, count: kCCKeySizeAES128)
+        let derived = password.withUnsafeBytes { raw in
+            CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), raw.bindMemory(to: CChar.self).baseAddress, password.count,
+                                 salt, salt.count, CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA1), 1003, &key, key.count)
+        }
+        guard derived == kCCSuccess else { throw unreadable }
+        let iv = [UInt8](repeating: 0x20, count: kCCBlockSizeAES128)
+        var output = [UInt8](repeating: 0, count: cipher.count + kCCBlockSizeAES128)
+        var length = 0
+        let status = cipher.withUnsafeBytes { raw in
+            CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding),
+                    key, key.count, iv, raw.baseAddress, cipher.count, &output, output.count, &length)
+        }
+        guard status == kCCSuccess else { throw unreadable }
+        return Data(output.prefix(length))
+    }
+}
+
+/// The desktop app's encryption password, one Keychain item shared by all profiles.
+/// Kept in memory after approval so that one "Allow" covers every profile until quit.
+private final class DesktopKeychain: @unchecked Sendable {
+    static let shared = DesktopKeychain()
+    private let lock = NSLock()
+    private var cached: Data?
+
+    func password(allowPrompt: Bool) throws -> Data {
+        lock.lock(); defer { lock.unlock() }
+        if let cached { return cached }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "Claude Safe Storage",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecUseAuthenticationUI as String: allowPrompt ? kSecUseAuthenticationUIAllow : kSecUseAuthenticationUIFail
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if [errSecInteractionNotAllowed, errSecUserCanceled, errSecAuthFailed].contains(status) { throw ProviderError.keychainPermission }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw ProviderError.disconnected("The Claude desktop app's Keychain item was not found.")
+        }
+        cached = data
+        return data
+    }
+}
+
 public enum CredentialReader {
     private static var home: URL { FileManager.default.homeDirectoryForCurrentUser }
     private static func read(_ path: URL) throws -> Data {
@@ -97,6 +181,25 @@ public enum CredentialReader {
             throw ProviderError.disconnected("Sign in through the provider app, then refresh.")
         }
         return data
+    }
+    private static func claudeDesktop(_ provider: Provider, allowKeychainPrompt: Bool) throws -> ProviderCredential {
+        guard let folder = provider.desktopProfile else {
+            throw ProviderError.disconnected("Set this Claude profile's folder, then refresh.")
+        }
+        let expanded = (folder as NSString).expandingTildeInPath
+        let root = expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded, isDirectory: true)
+            : home.appendingPathComponent("Library/Application Support", isDirectory: true).appendingPathComponent(expanded, isDirectory: true)
+        let config = try CredentialParser.claudeDesktopConfig(read(root.appendingPathComponent("config.json")))
+        let password = try DesktopKeychain.shared.password(allowPrompt: allowKeychainPrompt)
+        var entries: [String: Any] = [:]
+        for cache in config.caches {
+            let plain = try SafeStorage.decrypt(cache, password: password)
+            guard let decoded = try? JSONSerialization.jsonObject(with: plain) as? [String: Any] else {
+                throw ProviderError.disconnected("This profile's sign-in could not be read.")
+            }
+            entries.merge(decoded) { _, newer in newer }
+        }
+        return try CredentialParser.claudeDesktop(entries, accountID: config.accountID, now: .now)
     }
     public static func load(_ provider: Provider, allowKeychainPrompt: Bool = false) throws -> ProviderCredential {
         let environment = ProcessInfo.processInfo.environment
@@ -114,6 +217,8 @@ public enum CredentialReader {
             }
             let root = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
             return try CredentialParser.codex(read(root.appendingPathComponent("auth.json")))
+        case .claudeDesktop1, .claudeDesktop2, .claudeDesktop3, .claudeDesktop4:
+            return try claudeDesktop(provider, allowKeychainPrompt: allowKeychainPrompt)
         case .claude:
             let root = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? home.appendingPathComponent(".claude", isDirectory: true)
             if let data = try? Data(contentsOf: root.appendingPathComponent(".credentials.json"), options: .mappedIfSafe), data.count <= 1_048_576 {

@@ -185,7 +185,7 @@ import SwiftUI
         withExtendedLifetime(window) {}
     }
     private static func diagnostics() async {
-        for provider in Provider.allCases {
+        for provider in Provider.allCases where provider.isConfigured {
             do {
                 let (snapshot, _) = try await ProviderClient.fetch(provider)
                 let windows = snapshot.windows.map { window in

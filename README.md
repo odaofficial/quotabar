@@ -31,6 +31,19 @@ The [latest release](https://github.com/odaofficial/quotabar/releases/latest) in
 
 Release binaries are ad hoc signed for local use, not Apple-notarized. If macOS refuses to open the downloaded binary, build from source below or review it before using the macOS app-approval flow. Do not disable Gatekeeper globally.
 
+## Several Claude accounts
+
+QuotaBar can show up to four Claude desktop app profiles, one account each. A profile is a folder in `~/Library/Application Support`, such as `Claude` or a folder you pass to the app with `--user-data-dir`. Set a folder, and optionally a label, for each slot (`claudeDesktop1` to `claudeDesktop4`), then reopen QuotaBar:
+
+```sh
+defaults write org.odaofficial.limits claudeProfile.claudeDesktop1 "Claude"
+defaults write org.odaofficial.limits label.claudeDesktop1 "Work"
+```
+
+Press Refresh, then **Connect Claude Keychain** and choose **Always Allow** for the **Claude Safe Storage** item. A profile whose session expired is renewed by opening that Claude app.
+
+Each check of these profiles also writes `~/.oda-local/accounts.tsv` for other tools: tab-separated `account`, `week_used`, `fable_week_used`, `resets_utc`, `read_utc` and `written_by`. QuotaBar replaces only the lines signed `QuotaBar`. A failed check keeps the account's previous line, so compare `read_utc` before relying on it.
+
 ## Build and install
 
 With Git and Swift 6 installed, run:
