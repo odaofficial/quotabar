@@ -25,15 +25,19 @@ enum DemoScenario: String {
     @Published private(set) var loginStatus = "Unavailable outside the installed app"
     @Published var showingSettings = false
     @Published var enabled: Set<Provider>
+    @Published private(set) var accountsFileError: String?
+    /// Providers shown in the panel. Demo mode never shows the reader's own profiles.
+    var listed: [Provider] { Provider.allCases.filter { isDemo ? !$0.isClaudeDesktop : $0.isConfigured } }
     let isDemo: Bool
     let demoScenario: DemoScenario
 
     init(demo: Bool, scenario: DemoScenario = .connected) {
         isDemo = demo
         demoScenario = scenario
-        enabled = demo ? Set(Provider.allCases) : Set(Provider.allCases.filter { provider in
+        enabled = demo ? Set(Provider.allCases.filter { !$0.isClaudeDesktop }) : Set(Provider.allCases.filter { provider in
             // The second Codex slot stays off until its folder is set.
             let fallback = provider != .codex2 || UserDefaults.standard.string(forKey: "codexHome.codex2") != nil
+            guard provider.isConfigured else { return false }
             return UserDefaults.standard.object(forKey: "enabled.\(provider.rawValue)") as? Bool ?? fallback
         })
         for provider in Provider.allCases { states[provider] = ProviderState() }
@@ -75,19 +79,21 @@ enum DemoScenario: String {
         if value { enabled.insert(provider) } else { enabled.remove(provider) }
         if !isDemo { UserDefaults.standard.set(value, forKey: "enabled.\(provider.rawValue)") }
     }
-    func refresh(claudePrompt: Bool = false, only target: Provider? = nil) {
+    func refresh(claudePrompt: Bool = false, claudeOnly: Bool = false) {
         guard !isDemo, !isRefreshing, !enabled.isEmpty else { return }
         now = .now
         isRefreshing = true
         Task { @MainActor in
-            for provider in Provider.allCases where enabled.contains(provider) && (target == nil || provider == target) {
+            var claudePrompt = claudePrompt
+            for provider in Provider.allCases where enabled.contains(provider) && (!claudeOnly || provider.isClaude) {
                 var state = states[provider, default: ProviderState()]
                 state.needsKeychainApproval = false
                 var credentialLoaded = false
                 var validatingIdentity = false
                 do {
+                    let prompt = claudePrompt && provider.isClaude
                     let credential = try await Task.detached(priority: .utility) {
-                        try CredentialReader.load(provider, allowKeychainPrompt: claudePrompt && provider == .claude)
+                        try CredentialReader.load(provider, allowKeychainPrompt: prompt)
                     }.value
                     credentialLoaded = true
                     if RefreshPolicy.accountChanged(previous: state.identity, current: credential.identity) {
@@ -131,8 +137,10 @@ enum DemoScenario: String {
                     if case .expired = error { state.snapshot = nil; state.identity = nil }
                     state.checkedAt = .now
                     state.error = error.localizedDescription
-                    if case .keychainPermission = error, provider == .claude {
+                    if case .keychainPermission = error, provider.isClaude {
                         state.needsKeychainApproval = true
+                        // A refusal is not asked again for the next profile in the same check.
+                        if provider.isClaudeDesktop { claudePrompt = false }
                     }
                     state.failures = min(state.failures + 1, 6)
                     let backoff = min(300 * pow(2, Double(state.failures - 1)), 3600)
@@ -155,10 +163,22 @@ enum DemoScenario: String {
                 }
                 states[provider] = state
             }
+            writeAccountsFile()
             isRefreshing = false
         }
     }
-    func connectClaude() { refresh(claudePrompt: true, only: .claude) }
+    func connectClaude() { refresh(claudePrompt: true, claudeOnly: true) }
+    private func writeAccountsFile() {
+        let profiles = Provider.reportedProfiles.filter(enabled.contains)
+        guard !profiles.isEmpty else { return }
+        let readings = profiles.map { provider in
+            // A failed check keeps the line already written, with its own read time.
+            let state = states[provider]
+            return AccountReading(account: provider.displayName, snapshot: state?.error == nil ? state?.snapshot : nil)
+        }
+        do { try AccountsFile.write(readings, to: AccountsFile.defaultURL); accountsFileError = nil }
+        catch { accountsFileError = "accounts.tsv not written" }
+    }
     func configureLoginItem() {
         guard !isDemo else { return }
         let bundle = Bundle.main.bundleURL

@@ -1,24 +1,44 @@
 import Foundation
 
 public enum Provider: String, CaseIterable, Sendable, Identifiable {
-    case codex, codex2, claude, cursor, grok
+    case codex, codex2, claude, claudeDesktop1, claudeDesktop2, claudeDesktop3, claudeDesktop4, cursor, grok
     public var id: String { rawValue }
     /// Both Codex slots share the Codex endpoint, parser and mark.
     public var isCodex: Bool { self == .codex || self == .codex2 }
+    /// A Claude desktop app profile, each signed in to its own account.
+    public var isClaudeDesktop: Bool { [.claudeDesktop1, .claudeDesktop2, .claudeDesktop3, .claudeDesktop4].contains(self) }
+    /// The Claude Code sign-in and the desktop profiles share the endpoint, parser and mark.
+    public var isClaude: Bool { self == .claude || isClaudeDesktop }
+    /// Folder of the desktop profile, set in preferences. A bare name is under ~/Library/Application Support.
+    public var desktopProfile: String? {
+        guard isClaudeDesktop, let value = UserDefaults.standard.string(forKey: "claudeProfile.\(rawValue)"), !value.isEmpty else { return nil }
+        return value
+    }
+    /// Desktop slots are hidden until their profile folder is set.
+    public var isConfigured: Bool { !isClaudeDesktop || desktopProfile != nil }
+    /// The desktop profiles written to accounts.tsv: folder set and not switched off.
+    public static var reportedProfiles: [Provider] {
+        allCases.filter { $0.isClaudeDesktop && $0.isConfigured && UserDefaults.standard.object(forKey: "enabled.\($0.rawValue)") as? Bool != false }
+    }
     /// Asset name for the provider mark.
-    public var markName: String { isCodex ? "codex" : rawValue }
+    public var markName: String { isCodex ? "codex" : (isClaude ? "claude" : rawValue) }
     public var displayName: String {
         switch self {
         case .codex2:
             let label = UserDefaults.standard.string(forKey: "label.codex2")?.trimmingCharacters(in: .whitespaces) ?? ""
             return label.isEmpty ? "Codex 2" : "Codex · \(label.prefix(30))"
+        case .claudeDesktop1, .claudeDesktop2, .claudeDesktop3, .claudeDesktop4:
+            let label = UserDefaults.standard.string(forKey: "label.\(rawValue)")?.trimmingCharacters(in: .whitespaces) ?? ""
+            if !label.isEmpty { return String(label.prefix(40)) }
+            if let desktopProfile { return "Claude · \((desktopProfile as NSString).lastPathComponent.prefix(30))" }
+            return "Claude desktop \(rawValue.suffix(1))"
         default: return rawValue.capitalized
         }
     }
     public var dashboardURL: URL {
         switch self {
         case .codex, .codex2: URL(string: "https://chatgpt.com/#settings/usage")!
-        case .claude: URL(string: "https://claude.ai/settings/usage")!
+        case .claude, .claudeDesktop1, .claudeDesktop2, .claudeDesktop3, .claudeDesktop4: URL(string: "https://claude.ai/settings/usage")!
         case .cursor: URL(string: "https://cursor.com/dashboard")!
         case .grok: URL(string: "https://grok.com/")!
         }
@@ -28,6 +48,8 @@ public enum Provider: String, CaseIterable, Sendable, Identifiable {
         case .codex: "Run codex login in Terminal."
         case .codex2: "Second Codex account. Set its CODEX_HOME folder: defaults write org.odaofficial.limits codexHome.codex2 <path>"
         case .claude: "Run claude auth login in Terminal, or allow Keychain access below."
+        case .claudeDesktop1, .claudeDesktop2, .claudeDesktop3, .claudeDesktop4:
+            "Claude desktop profile. Set its folder: defaults write org.odaofficial.limits claudeProfile.\(rawValue) <folder>"
         case .cursor: "Sign in to the Cursor app."
         case .grok: "Sign in through Grok CLI."
         }
@@ -42,6 +64,7 @@ public struct UsageWindow: Sendable, Equatable {
         self.title = title; self.usedPercent = usedPercent; self.resetsAt = resetsAt
     }
     public var remainingPercent: Double? { usedPercent.map { 100 - $0 } }
+    public static let claudeWeeklyTitle = "Weekly · all models"
 }
 public struct UsageExtra: Sendable, Equatable {
     public let title: String

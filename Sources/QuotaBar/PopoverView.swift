@@ -33,6 +33,7 @@ struct PopoverView: View {
         }
         let failed = model.enabled.contains { model.states[$0]?.error != nil }
         let status = stale ? " · some data stale" : (failed ? " · check issues" : "")
+        if let problem = model.accountsFileError { return problem }
         return "Checked \(date.formatted(date: .omitted, time: .shortened))\(status)"
     }
 
@@ -95,11 +96,11 @@ struct PopoverView: View {
                 .frame(maxWidth: .infinity).padding(.top, 165)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Provider.allCases) { provider in
+                    ForEach(model.listed) { provider in
                         if model.enabled.contains(provider) {
                             ProviderSection(provider: provider, state: model.states[provider] ?? ProviderState(), now: model.now,
                                             connect: { model.connectClaude() }, initiallyExpanded: model.demoScenario == .expanded)
-                            if provider != Provider.allCases.last {
+                            if provider != model.listed.last(where: model.enabled.contains) {
                                 Divider().padding(.leading, 30)
                             }
                         }
@@ -182,6 +183,9 @@ private struct ProviderSection: View {
                     Image(systemName: "square.stack.3d.up").frame(width: 22, height: 22)
                         .help(provider.displayName).accessibilityLabel(provider.displayName)
                 }
+                if provider.isClaudeDesktop {
+                    Text(provider.displayName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                }
                 if let snapshot = state.snapshot {
                     Text(snapshot.plan ?? "Plan unavailable")
                         .font(.system(size: 13, weight: .medium))
@@ -241,7 +245,7 @@ private struct ProviderSection: View {
                 else {
                     Text("Click Refresh to check usage").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
-                if provider == .claude && state.needsKeychainApproval {
+                if provider.isClaude && state.needsKeychainApproval {
                     Button("Connect Claude Keychain") { connect() }.buttonStyle(.bordered).controlSize(.small)
                         .padding(.top, 6)
                 }
@@ -326,7 +330,7 @@ private struct SettingsView: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 12) {
                     Text("PROVIDERS").font(.system(size: 10, weight: .semibold)).tracking(0.7).foregroundStyle(.secondary)
-                    ForEach(Provider.allCases) { provider in
+                    ForEach(model.listed) { provider in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 if let image = ProviderMark.image(for: provider) {
@@ -345,7 +349,7 @@ private struct SettingsView: View {
                             Text(provider.loginHelp).font(.system(size: 11)).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        if provider != Provider.allCases.last { Divider() }
+                        if provider != model.listed.last { Divider() }
                     }
                 }
                 Divider()

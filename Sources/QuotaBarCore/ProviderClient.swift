@@ -21,19 +21,19 @@ public enum ProviderClient {
         let primary: URL
         switch provider {
         case .codex, .codex2: primary = URL(string: "https://chatgpt.com/backend-api/wham/usage")!
-        case .claude: primary = URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1")!
+        case .claude, .claudeDesktop1, .claudeDesktop2, .claudeDesktop3, .claudeDesktop4: primary = URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1")!
         case .cursor: primary = URL(string: "https://cursor.com/api/usage-summary")!
         case .grok: primary = URL(string: "https://cli-chat-proxy.grok.com/v1/billing?format=credits")!
         }
         do {
             let data: Data
             do { data = try await request(primary, provider: provider, credential: credential) }
-            catch ProviderError.http(let code, _) where provider == .claude && (code == 400 || code == 403) {
+            catch ProviderError.http(let code, _) where provider.isClaude && (code == 400 || code == 403) {
                 data = try await request(URL(string: "https://api.anthropic.com/api/oauth/usage")!, provider: provider, credential: credential)
             }
             let parsed = try UsageParser.parse(provider, data: data, fetchedAt: .now)
             let snapshot = UsageSnapshot(provider: provider,
-                                         plan: provider == .claude ? (credential.planLabel ?? parsed.plan) : parsed.plan,
+                                         plan: provider.isClaude ? (credential.planLabel ?? parsed.plan) : parsed.plan,
                                          windows: parsed.windows, extras: parsed.extras, fetchedAt: parsed.fetchedAt)
             return (snapshot, credential.identity)
         } catch let error as ProviderError { throw error }
@@ -53,7 +53,7 @@ public enum ProviderClient {
         case .codex, .codex2:
             request.setValue("Bearer \(credential.token)", forHTTPHeaderField: "Authorization")
             if let account = credential.accountID { request.setValue(account, forHTTPHeaderField: "ChatGPT-Account-Id") }
-        case .claude:
+        case .claude, .claudeDesktop1, .claudeDesktop2, .claudeDesktop3, .claudeDesktop4:
             request.setValue("Bearer \(credential.token)", forHTTPHeaderField: "Authorization")
             request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

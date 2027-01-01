@@ -6,7 +6,7 @@ public enum UsageParser {
         let snapshot: UsageSnapshot
         switch provider {
         case .codex, .codex2: snapshot = codex(provider, json, fetchedAt)
-        case .claude: snapshot = claude(json, fetchedAt)
+        case .claude, .claudeDesktop1, .claudeDesktop2, .claudeDesktop3, .claudeDesktop4: snapshot = claude(provider, json, fetchedAt)
         case .cursor: snapshot = cursor(json, fetchedAt)
         case .grok: snapshot = grok(json, fetchedAt)
         }
@@ -80,8 +80,8 @@ public enum UsageParser {
         }
         return .init(provider: provider, plan: safeLabel(json["plan_type"]), windows: windows, extras: extras, fetchedAt: fetched)
     }
-    private static func claude(_ json: [String: Any], _ fetched: Date) -> UsageSnapshot {
-        let keys = [("five_hour", "Session limit"), ("seven_day", "Weekly · all models"), ("seven_day_sonnet", "Sonnet weekly"), ("seven_day_opus", "Opus weekly")]
+    private static func claude(_ provider: Provider, _ json: [String: Any], _ fetched: Date) -> UsageSnapshot {
+        let keys = [("five_hour", "Session limit"), ("seven_day", UsageWindow.claudeWeeklyTitle), ("seven_day_sonnet", "Sonnet weekly"), ("seven_day_opus", "Opus weekly")]
         var windows: [UsageWindow] = keys.compactMap { key, label in
             guard let value = dict(json[key]) else { return nil }
             return .init(title: label, usedPercent: percent(value["utilization"]), resetsAt: iso(value["resets_at"]))
@@ -94,12 +94,20 @@ public enum UsageParser {
                 }
             }
         }
+        // Per-model weekly limits arrive as a list, each naming its model.
+        for limit in json["limits"] as? [[String: Any]] ?? [] where string(limit["kind"]) == "weekly_scoped" {
+            let name = string(dict(dict(limit["scope"])?["model"])?["display_name"])
+            guard let model = safeLabel(name?.replacingOccurrences(of: ".", with: " ")).flatMap({ _ in name }) else { continue }
+            let title = "\(model) weekly"
+            guard !windows.contains(where: { $0.title == title }) else { continue }
+            windows.append(.init(title: title, usedPercent: percent(limit["percent"]), resetsAt: iso(limit["resets_at"])))
+        }
         var extras: [UsageExtra] = []
         if let usage = dict(json["extra_usage"]), usage["is_enabled"] as? Bool == true {
             if let used = money(usage["used_credits"]) { extras.append(.init("Extra used", used)) }
             if let limit = money(usage["monthly_limit"]) { extras.append(.init("Extra limit", limit)) }
         }
-        return .init(provider: .claude, plan: safeLabel(json["subscription_type"]), windows: windows, extras: extras, fetchedAt: fetched)
+        return .init(provider: provider, plan: safeLabel(json["subscription_type"]), windows: windows, extras: extras, fetchedAt: fetched)
     }
     private static func cursor(_ json: [String: Any], _ fetched: Date) -> UsageSnapshot {
         let individual = dict(json["individualUsage"]) ?? [:]
